@@ -5,6 +5,7 @@ library(MetBrewer)
 library(tidyquant)
 library(patchwork)
 library(ggdist)
+library(emmeans)
 
 #data
 bel_dat <- read.csv(here("data/beluga.csv")) %>% filter(Trial_type == "rest")
@@ -12,15 +13,15 @@ dolph_dat <- read.csv(here("data/dolphin.csv")) %>% filter(Trial_type == "rest")
 
 #count sample sizes 
 temp_bel <- bel_dat %>% mutate(un_id = paste0(Animal, Date))
-temp_dolph <- dolph_dat %>% mutate(un_id = paste0(Animal, Date))
+#temp_dolph <- dolph_dat %>% mutate(un_id = paste0(Animal, Date))
 
   #DR/DF
 temp_bel %>% filter(Window_location == "DR") %>% summarise(sample_size = length(unique(un_id)))
-temp_dolph %>% filter(Window_location == "DF") %>% summarise(sample_size = length(unique(un_id)))
+#temp_dolph %>% filter(Window_location == "DF") %>% summarise(sample_size = length(unique(un_id)))
 
   #flank
 temp_bel %>% filter(Window_location == "Flank") %>% summarise(sample_size = length(unique(un_id)))
-temp_dolph %>% filter(Window_location == "Flank") %>% summarise(sample_size = length(unique(un_id)))
+#temp_dolph %>% filter(Window_location == "Flank") %>% summarise(sample_size = length(unique(un_id)))
 
 #merge dataframes
 all_dat <- rbind(bel_dat, dolph_dat)
@@ -161,16 +162,20 @@ colnames(temp_ref) <- c("mean_values", "Window_location")
 mean_dat_rain <- rbind(temp_win, temp_ref) %>% mutate(Window_location = as.factor(Window_location))
 mean_dat_rain$Window_location <- fct_relevel(mean_dat_rain$Window_location, c("Control: DR", "DR", "Control: Flank", "Flank"))
 
-mean_dat_rain %>% group_by(Window_location) %>% summarise(mean_temp = mean(mean_values, na.rm = TRUE), 
-                                                          sd_temp = sd(mean_values, na.rm = TRUE))
-
-mean_rain <- ggplot(mean_dat_rain, aes(Window_location, mean_values, color = Window_location, fill = Window_location)) + 
-  stat_halfeye(adjust = 0.5, width = 0.4, .width = 0, point_colour = NA, alpha = 0.9, slab_linewidth = 2) + 
-  stat_dots(side = "left", dotsize = 3, justification = 1.05, binwidth = 0.1, alpha = 0.6)+
+mean_dot <- mean_dat_rain %>% 
+  group_by(Window_location) %>% 
+  summarise(mean_temp = mean(mean_values, na.rm = TRUE), 
+                        sd_temp = sd(mean_values, na.rm = TRUE)) %>%
+  ggplot(aes(Window_location, mean_temp, color = Window_location, fill = Window_location)) + 
+  #stat_halfeye(adjust = 0.5, width = 0.4, .width = 0, point_colour = NA, alpha = 0.9, slab_linewidth = 2) + 
+  #stat_dots(side = "left", dotsize = 3, justification = 1.05, binwidth = 0.1, alpha = 0.6)+
+  geom_errorbar(aes(ymin= mean_temp - sd_temp, ymax = mean_temp + sd_temp), width = 0, size = 1, position = position_dodge(width = 0.3))+
+  geom_point(aes(y = mean_temp), size = 6, position = position_dodge(width = 0.3)) + 
   scale_color_manual(values = c("#104A98", "#E93B71", "#7F2278", "#FF6E46"))+
   scale_fill_manual(values = c("#104A98", "#E93B71", "#7F2278", "#FF6E46"))+
   ylab("Mean spot temperature (°C)")+
   xlab("")+
+  scale_y_continuous(limits = c(15,26), breaks = c(15, 17, 19, 21, 23, 25))+
   theme_minimal()+
   theme(axis.title = element_text(size = 16), 
         axis.text = element_text(size = 14, color = "black"), 
@@ -187,16 +192,19 @@ colnames(temp_ref) <- c("max_values", "Window_location")
 max_dat_rain <- rbind(temp_win, temp_ref) %>% mutate(Window_location = as.factor(Window_location))
 max_dat_rain$Window_location <- fct_relevel(mean_dat_rain$Window_location, c("Control: DR", "DR", "Control: Flank", "Flank"))
 
-max_dat_rain %>% group_by(Window_location) %>% summarise(mean_temp = mean(max_values, na.rm = TRUE), 
-                                                         sd_temp = sd(max_values, na.rm = TRUE))
-                                                          
-max_rain <- ggplot(max_dat_rain, aes(Window_location, max_values, color = Window_location, fill = Window_location)) + 
-  stat_halfeye(adjust = 0.5, width = 0.4, .width = 0, point_colour = NA, alpha = 0.9, slab_linewidth = 2) + 
-  stat_dots(side = "left", dotsize = 6, justification = 1.05, binwidth = 0.1, alpha = 0.6)+
+max_dot <- max_dat_rain %>% 
+  group_by(Window_location) %>% 
+  summarise(mean_temp = mean(max_values, na.rm = TRUE),
+            sd_temp = sd(max_values, na.rm = TRUE)) %>%
+  ggplot(aes(Window_location, mean_temp, color = Window_location, fill = Window_location)) + 
+  #stat_halfeye(adjust = 0.5, width = 0.4, .width = 0, point_colour = NA, alpha = 0.9, slab_linewidth = 2) + 
+  #stat_dots(side = "left", dotsize = 6, justification = 1.05, binwidth = 0.1, alpha = 0.6)+
+  geom_errorbar(aes(ymin= mean_temp - sd_temp, ymax = mean_temp + sd_temp), width = 0, size = 1, position = position_dodge(width = 0.3))+
+  geom_point(aes(y = mean_temp), size = 6, position = position_dodge(width = 0.3)) + 
   scale_color_manual(values = c("#104A98", "#E93B71", "#7F2278", "#FF6E46"))+
   scale_fill_manual(values = c("#104A98", "#E93B71", "#7F2278", "#FF6E46"))+
   ylab("Max spot temperature (°C)")+
-  #ylim(15, 23)+
+  scale_y_continuous(limits = c(15,26), breaks = c(15, 17, 19, 21, 23, 25))+
   xlab("")+
   theme_minimal()+
   theme(axis.title = element_text(size = 16), 
@@ -206,7 +214,7 @@ max_rain <- ggplot(max_dat_rain, aes(Window_location, max_values, color = Window
         legend.position = "none")
 
 #all plots 
-all_plots <- spot_num/mean_rain/max_rain
+all_plots <- spot_num/mean_dot/max_dot
 ggsave(here("figs/sum_fig.png"), all_plots, height = 11.5, width = 6, units = c("in"))
 
 #summary stats for methods 
@@ -226,3 +234,84 @@ mean_dat_rain %>% group_by(Window_location) %>% summarise(mean_t = mean(mean_val
 max_dat_rain %>% group_by(Window_location) %>% summarise(mean_t = mean(max_values, na.rm = TRUE), 
                                                          sd_t = sd(max_values, na.rm = TRUE))
                                                           
+### supporting statistics: temp diffs between TW and control regions ####
+#mean temperature
+mean_mod_df <- all_dat_mean %>% subset(select= c(Animal, Window_location, mean_values))
+temp_ref_mod <- all_dat_mean %>% group_by(Animal, Date, Window_location) %>% summarise(mean_ref = mean(Ref_spot, na.rm = TRUE))
+temp_ref_mod <- temp_ref_mod %>% subset(select = c(Animal, Window_location, mean_ref)) %>% mutate(Window_location = paste("Control:", Window_location, sep = " "))
+colnames(temp_ref_mod) <- c("Animal", "Window_location", "mean_values")
+
+mean_mod_df <- rbind(mean_mod_df, temp_ref_mod)
+mean_mod_df <- mean_mod_df %>% 
+  mutate(tw_control = ifelse(str_detect(Window_location, "Control"), "Control", "TW"), 
+         body_region = ifelse(str_detect(Window_location, "DR"), "DR", "Flank"))
+
+mean_mod <- glm(mean_values ~ body_region*tw_control + Animal, 
+    data = mean_mod_df, 
+    family = "gaussian")
+summary(mean_mod)
+plot(mean_mod)
+
+em_mean <- emmeans(mean_mod, c("body_region", "tw_control"))
+contrast(em_mean, "pairwise", adjust = "Tukey")
+
+#mean temp -- DR
+mean_mod_dr <- glm(mean_values ~ tw_control + Animal, 
+                  data = filter(mean_mod_df, body_region == "DR"), 
+                  family = "gaussian")
+summary(mean_mod_dr)
+plot(mean_mod_dr)
+
+em_mean_dr <- emmeans(mean_mod_dr, "tw_control")
+contrast(em_max_dr, "pairwise", adjust = "Tukey")
+
+#mean temp -- flank
+mean_mod_f <- glm(mean_values ~ tw_control + Animal, 
+                 data = filter(mean_mod_df, body_region == "Flank"), 
+                 family = "gaussian")
+summary(mean_mod_f)
+plot(mean_mod_f)
+
+em_mean_f <- emmeans(mean_mod_f, "tw_control")
+contrast(em_mean_f, "pairwise", adjust = "Tukey")
+
+#max temperature all
+max_mod_df <- all_dat_max %>% subset(select= c(Animal, Window_location, max_values))
+temp_ref_mod <- all_dat_max %>% group_by(Animal, Date, Window_location) %>% summarise(mean_ref = mean(Ref_spot, na.rm = TRUE))
+temp_ref_mod <- temp_ref_mod %>% subset(select = c(Animal, Window_location, mean_ref)) %>% mutate(Window_location = paste("Control:", Window_location, sep = " "))
+colnames(temp_ref_mod) <- c("Animal", "Window_location", "max_values")
+
+max_mod_df <- rbind(max_mod_df, temp_ref_mod)
+max_mod_df <- max_mod_df %>% 
+  mutate(tw_control = ifelse(str_detect(Window_location, "Control"), "Control", "TW"), 
+         body_region = ifelse(str_detect(Window_location, "DR"), "DR", "Flank"))
+
+max_mod <- glm(max_values ~ body_region*tw_control + Animal, 
+                data = max_mod_df, 
+                family = "gaussian")
+summary(max_mod)
+plot(max_mod)
+
+em_max <- emmeans(max_mod, c("body_region", "tw_control"))
+contrast(em_max, "pairwise", adjust = "Tukey")
+
+#max temp -- DR
+max_mod_dr <- glm(max_values ~ tw_control + Animal, 
+               data = filter(max_mod_df, body_region == "DR"), 
+               family = "gaussian")
+summary(max_mod_dr)
+plot(max_mod_dr)
+
+em_max_dr <- emmeans(max_mod_dr, "tw_control")
+contrast(em_max_dr, "pairwise", adjust = "Tukey")
+
+#max temp -- flank
+max_mod_f <- glm(max_values ~ tw_control + Animal, 
+               data = filter(max_mod_df, body_region == "Flank"), 
+               family = "gaussian")
+summary(max_mod_f)
+plot(max_mod_f)
+
+em_max_f <- emmeans(max_mod_f, "tw_control")
+contrast(em_max_f, "pairwise", adjust = "Tukey")
+
