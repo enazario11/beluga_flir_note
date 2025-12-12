@@ -6,9 +6,11 @@ library(tidyquant)
 library(patchwork)
 library(ggdist)
 library(emmeans)
+library(glmmTMB)
+library(DHARMa)
 
 #data
-bel_dat <- read.csv(here("data/beluga.csv")) %>% filter(Trial_type == "rest")
+bel_dat <- read.csv(here("data/beluga_rev.csv")) %>% filter(Trial_type == "rest")
 dolph_dat <- read.csv(here("data/dolphin.csv")) %>% filter(Trial_type == "rest")
 
 #count sample sizes 
@@ -27,17 +29,21 @@ temp_bel %>% filter(Window_location == "Flank") %>% summarise(sample_size = leng
 all_dat <- rbind(bel_dat, dolph_dat)
 all_dat <- all_dat %>% filter(Species == "Beluga")
 
+all_dat <- all_dat %>% mutate(time_format = hms(Image_time), 
+                              time_hour = hour(time_format), 
+                              id_mod = paste(Animal, Date, time_hour))
+
 #put into long format to get a column of all means, mins, and maxs
 #remove duplicates and create new dfs for mean and max values
 all_dat_mean <- all_dat %>%
   pivot_longer(cols = contains("mean"), names_to = "mean_spot_n", values_to = "mean_values") %>%
-  subset(select = c(Species, Animal, Date, Window_location, Trial_type, Spot_number, Image_time, Ref_spot, mean_spot_n, mean_values)) %>%
+  subset(select = c(Species, Animal, Date, Window_location, Trial_type, Spot_number, Image_time, Ref_spot, mean_spot_n, mean_values, id_mod)) %>%
   mutate(id = paste0(Animal, "_", Window_location, "_", Date, "_", mean_spot_n)) %>%
   distinct(id, .keep_all = TRUE) 
 
 all_dat_max <- all_dat %>%
   pivot_longer(cols = contains("max"), names_to = "max_spot_n", values_to = "max_values") %>%
-  subset(select = c(Species, Animal, Date, Window_location, Trial_type, Spot_number, Image_time, Ref_spot, max_spot_n, max_values)) %>%
+  subset(select = c(Species, Animal, Date, Window_location, Trial_type, Spot_number, Image_time, Ref_spot, max_spot_n, max_values, id_mod)) %>%
   mutate(id = paste0(Animal, "_", Window_location, "_", Date, "_", max_spot_n)) %>%
   distinct(id, .keep_all = TRUE)
 
@@ -79,7 +85,7 @@ ref_dat <- all_dat %>%
   group_by(Species) %>% 
   summarise(mean_spot = mean(Ref_spot, na.r = TRUE), 
             sd_spot = sd(Ref_spot, na.rm = TRUE)) %>%
-  mutate(Window_location = "Control")
+  mutate(Window_location = "Baseline")
 
 dat_mean_sum <- all_dat_mean %>%
   group_by(Species, Window_location) %>%
@@ -153,14 +159,14 @@ spot_num <- ggplot(dat_num_sum, aes(Window_location, mean_spot, color = Window_l
         legend.text = element_text(size = 14), 
         legend.position = "none")
 
-#plot -- raincloud means 
+#plot -- means 
 temp_win <- all_dat_mean %>% subset(select= c(Window_location, mean_values))
 temp_ref <- all_dat_mean %>% group_by(Animal, Date, Window_location) %>% summarise(mean_ref = mean(Ref_spot, na.rm = TRUE))
-temp_ref <- temp_ref %>% subset(select = c(mean_ref, Window_location)) %>% mutate(Window_location = paste("Control:", Window_location, sep = " "))
+temp_ref <- temp_ref %>% subset(select = c(mean_ref, Window_location)) %>% mutate(Window_location = paste("Baseline:", Window_location, sep = " "))
 colnames(temp_ref) <- c("mean_values", "Window_location")
 
 mean_dat_rain <- rbind(temp_win, temp_ref) %>% mutate(Window_location = as.factor(Window_location))
-mean_dat_rain$Window_location <- fct_relevel(mean_dat_rain$Window_location, c("Control: DR", "DR", "Control: Flank", "Flank"))
+mean_dat_rain$Window_location <- fct_relevel(mean_dat_rain$Window_location, c("Baseline: DR", "DR", "Baseline: Flank", "Flank"))
 
 mean_dot <- mean_dat_rain %>% 
   group_by(Window_location) %>% 
@@ -176,21 +182,22 @@ mean_dot <- mean_dat_rain %>%
   ylab("Mean spot temperature (°C)")+
   xlab("")+
   scale_y_continuous(limits = c(15,26), breaks = c(15, 17, 19, 21, 23, 25))+
+  scale_x_discrete(labels = c("Baseline: DR", "TW: DR", "Baseline: Flank", "TW: Flank")) +
   theme_minimal()+
   theme(axis.title = element_text(size = 16), 
         axis.text = element_text(size = 14, color = "black"), 
         legend.title = element_text(size = 16), 
         legend.text = element_text(size = 14), 
         legend.position = "none")
-  
-# plot -- raincloud max
+
+# plot -- max
 temp_win <- all_dat_max %>% subset(select= c(Window_location, max_values))
 temp_ref <- all_dat_max %>% group_by(Animal, Date, Window_location) %>% summarise(mean_ref = mean(Ref_spot, na.rm = TRUE))
-temp_ref <- temp_ref %>% subset(select = c(mean_ref, Window_location)) %>% mutate(Window_location = paste("Control:", Window_location, sep = " "))
+temp_ref <- temp_ref %>% subset(select = c(mean_ref, Window_location)) %>% mutate(Window_location = paste("Baseline:", Window_location, sep = " "))
 colnames(temp_ref) <- c("max_values", "Window_location")
 
 max_dat_rain <- rbind(temp_win, temp_ref) %>% mutate(Window_location = as.factor(Window_location))
-max_dat_rain$Window_location <- fct_relevel(mean_dat_rain$Window_location, c("Control: DR", "DR", "Control: Flank", "Flank"))
+max_dat_rain$Window_location <- fct_relevel(max_dat_rain$Window_location, c("Baseline: DR", "DR", "Baseline: Flank", "Flank"))
 
 max_dot <- max_dat_rain %>% 
   group_by(Window_location) %>% 
@@ -205,6 +212,7 @@ max_dot <- max_dat_rain %>%
   scale_fill_manual(values = c("#104A98", "#E93B71", "#7F2278", "#FF6E46"))+
   ylab("Max spot temperature (°C)")+
   scale_y_continuous(limits = c(15,26), breaks = c(15, 17, 19, 21, 23, 25))+
+  scale_x_discrete(labels = c("Baseline: DR", "TW: DR", "Baseline: Flank", "TW: Flank")) +
   xlab("")+
   theme_minimal()+
   theme(axis.title = element_text(size = 16), 
@@ -224,94 +232,100 @@ bel_dat %>% mutate(n_trial = paste(Animal, Date, Window_location, sep = "_")) %>
 #n thermal windows
 all_dat_mean %>% group_by(Window_location) %>% summarise(n = length(unique(id)))
 
-#n control measurements per window location
+#n Baseline measurements per window location
 temp_ref %>% group_by(Window_location) %>% summarise(n = n())
 
-#mean mean temp of DR and DR control
+#mean mean temp of DR and DR Baseline
 mean_dat_rain %>% group_by(Window_location) %>% summarise(mean_t = mean(mean_values, na.rm = TRUE), 
                                                           sd_t = sd(mean_values, na.rm = TRUE))
-#mean max temp of flank and flank control
+#mean max temp of flank and flank Baseline
 max_dat_rain %>% group_by(Window_location) %>% summarise(mean_t = mean(max_values, na.rm = TRUE), 
                                                          sd_t = sd(max_values, na.rm = TRUE))
                                                           
-### supporting statistics: temp diffs between TW and control regions ####
-#mean temperature
-mean_mod_df <- all_dat_mean %>% subset(select= c(Animal, Window_location, mean_values))
-temp_ref_mod <- all_dat_mean %>% group_by(Animal, Date, Window_location) %>% summarise(mean_ref = mean(Ref_spot, na.rm = TRUE))
-temp_ref_mod <- temp_ref_mod %>% subset(select = c(Animal, Window_location, mean_ref)) %>% mutate(Window_location = paste("Control:", Window_location, sep = " "))
-colnames(temp_ref_mod) <- c("Animal", "Window_location", "mean_values")
+### supporting statistics: temp diffs between TW and Baseline regions ####
+#mean temperature all
+mean_mod_df <- all_dat_mean %>% subset(select= c(Animal, Window_location, mean_values, id_mod))
+temp_ref_mod <- all_dat_mean %>% group_by(Animal, id_mod, Window_location) %>% summarise(mean_ref = mean(Ref_spot, na.rm = TRUE))
+temp_ref_mod <- temp_ref_mod %>% subset(select = c(Animal, Window_location, mean_ref, id_mod)) %>% mutate(Window_location = paste("Baseline:", Window_location, sep = " "))
+colnames(temp_ref_mod) <- c("Animal", "Window_location", "mean_values", "id_mod")
 
 mean_mod_df <- rbind(mean_mod_df, temp_ref_mod)
 mean_mod_df <- mean_mod_df %>% 
-  mutate(tw_control = ifelse(str_detect(Window_location, "Control"), "Control", "TW"), 
+  mutate(tw_Baseline = ifelse(str_detect(Window_location, "Baseline"), "Baseline", "TW"), 
          body_region = ifelse(str_detect(Window_location, "DR"), "DR", "Flank"))
 
-mean_mod <- glm(mean_values ~ body_region*tw_control + Animal, 
+mean_mod <- glmmTMB(mean_values ~ body_region*tw_Baseline + Animal + (1|id_mod), 
     data = mean_mod_df, 
     family = "gaussian")
 summary(mean_mod)
-plot(mean_mod)
+r_mod <- simulateResiduals(mean_mod)
+plot(r_mod)
 
-em_mean <- emmeans(mean_mod, c("body_region", "tw_control"))
+em_mean <- emmeans(mean_mod, c("body_region", "tw_Baseline"))
 contrast(em_mean, "pairwise", adjust = "Tukey")
 
 #mean temp -- DR
-mean_mod_dr <- glm(mean_values ~ tw_control + Animal, 
+mean_mod_dr <- glmmTMB(mean_values ~ tw_Baseline + Animal + (1|id_mod), 
                   data = filter(mean_mod_df, body_region == "DR"), 
                   family = "gaussian")
 summary(mean_mod_dr)
-plot(mean_mod_dr)
+r_mod <- simulateResiduals(mean_mod_dr)
+plot(r_mod)
 
-em_mean_dr <- emmeans(mean_mod_dr, "tw_control")
-contrast(em_max_dr, "pairwise", adjust = "Tukey")
+em_mean_dr <- emmeans(mean_mod_dr, "tw_Baseline")
+contrast(em_mean_dr, "pairwise", adjust = "Tukey")
 
 #mean temp -- flank
-mean_mod_f <- glm(mean_values ~ tw_control + Animal, 
+mean_mod_f <- glmmTMB(mean_values ~ tw_Baseline + Animal + (1|id_mod), 
                  data = filter(mean_mod_df, body_region == "Flank"), 
                  family = "gaussian")
 summary(mean_mod_f)
-plot(mean_mod_f)
+r_mod <- simulateResiduals(mean_mod_f)
+plot(r_mod)
 
-em_mean_f <- emmeans(mean_mod_f, "tw_control")
+em_mean_f <- emmeans(mean_mod_f, "tw_Baseline")
 contrast(em_mean_f, "pairwise", adjust = "Tukey")
 
 #max temperature all
-max_mod_df <- all_dat_max %>% subset(select= c(Animal, Window_location, max_values))
-temp_ref_mod <- all_dat_max %>% group_by(Animal, Date, Window_location) %>% summarise(mean_ref = mean(Ref_spot, na.rm = TRUE))
-temp_ref_mod <- temp_ref_mod %>% subset(select = c(Animal, Window_location, mean_ref)) %>% mutate(Window_location = paste("Control:", Window_location, sep = " "))
-colnames(temp_ref_mod) <- c("Animal", "Window_location", "max_values")
+max_mod_df <- all_dat_max %>% subset(select= c(Animal, Window_location, max_values, id_mod))
+temp_ref_mod <- all_dat_max %>% group_by(Animal, id_mod, Window_location) %>% summarise(mean_ref = mean(Ref_spot, na.rm = TRUE))
+temp_ref_mod <- temp_ref_mod %>% subset(select = c(Animal, Window_location, mean_ref, id_mod)) %>% mutate(Window_location = paste("Baseline:", Window_location, sep = " "))
+colnames(temp_ref_mod) <- c("Animal", "Window_location", "max_values", "id_mod")
 
 max_mod_df <- rbind(max_mod_df, temp_ref_mod)
 max_mod_df <- max_mod_df %>% 
-  mutate(tw_control = ifelse(str_detect(Window_location, "Control"), "Control", "TW"), 
+  mutate(tw_Baseline = ifelse(str_detect(Window_location, "Baseline"), "Baseline", "TW"), 
          body_region = ifelse(str_detect(Window_location, "DR"), "DR", "Flank"))
 
-max_mod <- glm(max_values ~ body_region*tw_control + Animal, 
+max_mod <- glmmTMB(max_values ~ body_region*tw_Baseline + Animal + (1|id_mod), 
                 data = max_mod_df, 
                 family = "gaussian")
 summary(max_mod)
-plot(max_mod)
+r_mod <- simulateResiduals(max_mod)
+plot(r_mod)
 
-em_max <- emmeans(max_mod, c("body_region", "tw_control"))
+em_max <- emmeans(max_mod, c("body_region", "tw_Baseline"))
 contrast(em_max, "pairwise", adjust = "Tukey")
 
 #max temp -- DR
-max_mod_dr <- glm(max_values ~ tw_control + Animal, 
+max_mod_dr <- glmmTMB(max_values ~ tw_Baseline + Animal + (1|id_mod), 
                data = filter(max_mod_df, body_region == "DR"), 
                family = "gaussian")
 summary(max_mod_dr)
-plot(max_mod_dr)
+r_mod <- simulateResiduals(max_mod_dr)
+plot(r_mod)
 
-em_max_dr <- emmeans(max_mod_dr, "tw_control")
+em_max_dr <- emmeans(max_mod_dr, "tw_Baseline")
 contrast(em_max_dr, "pairwise", adjust = "Tukey")
 
 #max temp -- flank
-max_mod_f <- glm(max_values ~ tw_control + Animal, 
+max_mod_f <- glmmTMB(max_values ~ tw_Baseline + Animal + (1|id_mod), 
                data = filter(max_mod_df, body_region == "Flank"), 
                family = "gaussian")
 summary(max_mod_f)
-plot(max_mod_f)
+r_mod <- simulateResiduals(max_mod_f)
+plot(r_mod)
 
-em_max_f <- emmeans(max_mod_f, "tw_control")
+em_max_f <- emmeans(max_mod_f, "tw_Baseline")
 contrast(em_max_f, "pairwise", adjust = "Tukey")
 
